@@ -48,6 +48,7 @@ h1{font-family:var(--display);font-size:1.3rem;font-weight:700;letter-spacing:.0
 .live.low .cue{color:var(--low)} .live.high .cue{color:var(--high)} .live.in .cue{color:var(--ok)}
 .tgt{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:.9rem}
 .tgt b{color:var(--fg)}
+.next{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:.95rem;color:var(--muted)}.next b{color:var(--fg)}
 .spd{grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:10px;margin-top:2px}
 .spd b{font-family:var(--display);font-size:2.6rem;line-height:1;color:var(--fg)}
 .spd span{color:var(--muted);font-size:.9rem}
@@ -138,6 +139,7 @@ input,select{font:inherit;background:var(--bg);color:var(--fg);border:1px solid 
     <div class="time num" id="time">00:00</div>
     <div class="sub"><span>decorrido</span><span class="num" id="remain">faltam 60:00</span></div>
     <div class="track" id="track"><i class="fill" id="fill"></i></div>
+    <div class="next" id="nextLine"></div>
   </section>
 
   <div class="controls">
@@ -175,8 +177,11 @@ input,select{font:inherit;background:var(--bg);color:var(--fg);border:1px solid 
       <label class="full">Treino
         <select id="mode"><option value="cont">Contínuo · Zona 2</option><option value="hiit">HIIT spinning · 30 min (6 tiros)</option><option value="esteira">HIIT esteira · inclinação 15 (adaptativo)</option></select>
       </label>
-      <label class="est" hidden>Tiro inicial
-        <select id="tSpd"><option value="5">5,0 km/h</option><option value="5.5">5,5 km/h</option><option value="6" selected>6,0 km/h</option><option value="6.5">6,5 km/h</option><option value="7">7,0 km/h</option></select>
+      <label class="est" hidden>Rampa do 1º tiro
+        <select id="tSpd"><option value="7">7 → 9 km/h</option><option value="8">8 → 10 km/h</option><option value="8.5">8,5 → 10,5 km/h</option><option value="9" selected>9 → 11 km/h</option><option value="9.5">9,5 → 11,5 km/h</option><option value="10">10 → 12 km/h</option></select>
+      </label>
+      <label class="est" hidden>Caminhada
+        <select id="cSpd"><option value="3.5">3,5 km/h</option><option value="4" selected>4,0 km/h</option><option value="4.5">4,5 km/h</option><option value="5">5,0 km/h</option><option value="5.5">5,5 km/h</option></select>
       </label>
       <label class="est" hidden>Tiros
         <select id="tReps"><option value="4" selected>4 tiros · ~15 min</option><option value="5">5 tiros · ~18 min</option><option value="6">6 tiros · ~21 min</option></select>
@@ -184,14 +189,16 @@ input,select{font:inherit;background:var(--bg);color:var(--fg);border:1px solid 
       <div class="full est" hidden>
         <span class="lbl">Ajustes automáticos pelo batimento</span>
         <table class="rules"><tbody>
-          <tr><td>Tiro &gt; 170</td><td>5 s acima: velocidade cai 0,5 km/h na hora e nos próximos tiros</td></tr>
+          <tr><td>Rampa</td><td>Cada tiro sobe 1 km/h a cada 20 s (ex.: 9 → 10 → 11). Siga a velocidade, não o batimento: ele sobe com 30–60 s de atraso</td></tr>
+          <tr><td>Tiro &gt; 170</td><td>5 s acima: a rampa para, baixe 1 km/h; próximos tiros começam 0,5 km/h abaixo</td></tr>
           <tr><td>Tiro ≥ 176</td><td>5 s acima: o tiro acaba e começa a recuperação</td></tr>
-          <tr><td>Pico &lt; 161</td><td>Tiro leve demais: próximo tiro +0,5 km/h (até 7,0)</td></tr>
-          <tr><td>161–170</td><td>Tiro no ponto: mantém a velocidade</td></tr>
+          <tr><td>Pico &lt; 161</td><td>Tiro leve demais: próxima rampa +0,5 km/h (até 10 → 12)</td></tr>
+          <tr><td>Pico &gt; 170</td><td>Próxima rampa −0,5 km/h (mínimo 6 → 8)</td></tr>
+          <tr><td>161–170</td><td>Tiro no ponto: mantém a rampa</td></tr>
           <tr><td>Fim da recup. &gt; 140</td><td>Recuperação +30 s (até 2 vezes)</td></tr>
           <tr><td>Ainda &gt; 150</td><td>Encerra os tiros e vai para o desaquecimento</td></tr>
         </tbody></table>
-        <p class="note" style="margin-top:6px">Inclinação 15 o tempo todo, sem segurar na barra. Aquecimento 4,5 km/h, recuperação 3,5 km/h, desaquecimento 4,0 km/h. Faixas calculadas com idade 34 e repouso 70; mudam se você alterar esses dados.</p>
+        <p class="note" style="margin-top:6px">Inclinação 15 o tempo todo, sem segurar na barra. O pico de cada tiro é medido até 15 s depois dele. Aquecimento a 0,5 km/h acima da caminhada; recuperação e desaquecimento na velocidade de caminhada. Faixas calculadas com idade 34 e repouso 70; mudam se você alterar esses dados.</p>
       </div>
       <label>Duração
         <select id="dur"><option value="30">30 min</option><option value="45">45 min</option><option value="60" selected>60 min</option></select>
@@ -234,7 +241,7 @@ const $=id=>document.getElementById(id);
 const store=(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){return false}};
 const load=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const drop=k=>{try{localStorage.removeItem(k)}catch(e){}};
-const SETTINGS=['age','rest','weight','sex','mode','dur','inten','sound','tSpd','tReps'];
+const SETTINGS=['age','rest','weight','sex','mode','dur','inten','sound','tSpd','tReps','cSpd'];
 const newStat=()=>({inS:0,n:0,sum:0,max:0,kcal:0});
 
 let TOTAL=3600, phases=[];
@@ -256,14 +263,14 @@ function build(){
   $('dur').disabled=hiit||est; $('inten').disabled=hiit||est;
   document.querySelectorAll('.est').forEach(e=>e.hidden=!est); $('spdBox').hidden=!est;
   if(est){
-    E.w=+$('tSpd').value||6; E.peak=0; E.hiSince=0; E.stopSince=0;
+    E.w=+$('tSpd').value||9; E.peak=0; E.hiSince=0; E.stopSince=0; const cw=+$('cSpd').value||4;
     const P=[]; let t=0; const reps=+$('tReps').value||4; const add=(o,sec)=>{P.push({...o,from:t,to:t+sec});t+=sec};
-    add({name:'Aquecimento',kind:'warm',p:[.45,.60],spd:4.5,zone:'Caminhada · incl. 15',col:'--z2'},120);
+    add({name:'Aquecimento',kind:'warm',p:[.45,.60],spd:cw+0.5,zone:'Caminhada · incl. 15',col:'--z2'},120);
     for(let r=1;r<=reps;r++){
-      add({name:`Tiro ${r} de ${reps}`,kind:'work',p:[.80,.88],spd:E.w,zone:'Forte · sem segurar',col:'--z4'},60);
-      add({name:`Recuperação ${r}`,kind:'rest',p:[.40,.62],spd:3.5,zone:'Leve · respire',col:'--z1',ext:0},120);
+      add({name:`Tiro ${r} de ${reps}`,kind:'work',p:[.80,.88],spd:E.w,zone:'Rampa · siga a velocidade',col:'--z4'},60);
+      add({name:`Recuperação ${r}`,kind:'rest',p:[.40,.62],spd:cw,zone:'Caminhe · respire',col:'--z1',ext:0},120);
     }
-    add({name:'Desaquecimento',kind:'cool',p:[.35,.55],spd:4.0,zone:'Desacelere',col:'--z1'},60);
+    add({name:'Desaquecimento',kind:'cool',p:[.35,.55],spd:cw,zone:'Desacelere',col:'--z1'},60);
     phases=P; TOTAL=t;
   }else if(hiit){
     const P=[]; let t=0; const add=(o,min)=>{P.push({...o,from:t,to:t+min*60});t+=min*60};
@@ -308,7 +315,14 @@ function keytel(hr){ // kcal/min estimadas pelo batimento
 const E={w:6,peak:0,hiSince:0,stopSince:0};
 const isEst=()=>$('mode').value==='esteira';
 const kmh=v=>v.toFixed(1).replace('.',',');
-const STOP_ADD=6, REC_OK=140, REC_ABORT=150;
+const STOP_ADD=6, REC_OK=140, REC_ABORT=150, STEP_S=20, STEP_KMH=1, MAX_KMH=12, W_MIN=6, W_MAX=10;
+function curSpd(ph,t){
+  if(ph.spd==null)return null;
+  if(ph.kind!=='work')return ph.spd;
+  if(ph.lock!=null)return ph.lock;
+  return Math.min(MAX_KMH,ph.spd+STEP_KMH*Math.min(2,Math.floor(Math.max(0,t-ph.from)/STEP_S)));
+}
+const rampTxt=ph=>ph.kind==='work'?`${kmh(ph.spd)} → ${kmh(Math.min(MAX_KMH,ph.spd+2*STEP_KMH))}`:kmh(ph.spd);
 function shiftAfter(i,delta){ // muda o fim da fase i e empurra as seguintes
   phases[i].to+=delta;
   for(let j=i+1;j<phases.length;j++){phases[j].from+=delta;phases[j].to+=delta}
@@ -321,13 +335,13 @@ function estTick(hr,ph,i,t,now){
     if(hr>ph.hi){E.hiSince=E.hiSince||now}else E.hiSince=0;
     if(hr>=ph.hi+STOP_ADD){E.stopSince=E.stopSince||now}else E.stopSince=0;
     if(E.stopSince&&now-E.stopSince>=5000){
-      E.stopSince=0; ph.cut=true; E.w=Math.max(5,E.w-0.5); setNextWork(i);
+      E.stopSince=0; ph.cut=true; E.w=Math.max(W_MIN,E.w-0.5); setNextWork(i);
       shiftAfter(i,Math.ceil(t)-ph.to);
-      say(`Batimento ${hr}. Encerra o tiro. Caminhe a 3,5.`,'high'); return;
+      say(`Batimento ${hr}. Encerra o tiro. Caminhe a ${kmh(phases[i+1].spd)}.`,'high'); return;
     }
     if(E.hiSince&&now-E.hiSince>=5000&&!ph.reduced){
-      ph.reduced=true; ph.spd=Math.max(5,ph.spd-0.5); E.w=Math.max(5,E.w-0.5); setNextWork(i);
-      say(`Acima de ${ph.hi}. Baixe para ${kmh(ph.spd)}.`,'high');
+      ph.reduced=true; ph.lock=Math.max(5,curSpd(ph,t)-1); E.w=Math.max(W_MIN,E.w-0.5); setNextWork(i);
+      say(`Acima de ${ph.hi}. Baixe para ${kmh(ph.lock)} e segure.`,'high');
     }
     return;
   }
@@ -337,10 +351,10 @@ function estTick(hr,ph,i,t,now){
       ph.evald=true; const prev=phases[i-1]; const pk=E.peak; E.peak=0;
       if(prev&&prev.kind==='work'){
         prev.peak=pk; let msg;
-        if(prev.reduced||prev.cut) msg=`Próximo tiro a ${kmh(E.w)}.`;
-        else if(pk>prev.hi){E.w=Math.max(5,E.w-0.5);setNextWork(i);msg=`Pico ${pk}. Próximo tiro a ${kmh(E.w)}.`}
-        else if(pk<prev.lo){E.w=Math.min(7,E.w+0.5);setNextWork(i);msg=`Pico ${pk}, deu pra mais. Próximo tiro a ${kmh(E.w)}.`}
-        else msg=`Pico ${pk}, no ponto. Mantém ${kmh(E.w)}.`;
+        if(prev.reduced||prev.cut) msg=`Pico ${pk}. Próximo tiro começa em ${kmh(E.w)}.`;
+        else if(pk>prev.hi){E.w=Math.max(W_MIN,E.w-0.5);setNextWork(i);msg=`Pico ${pk}. Próximo tiro começa em ${kmh(E.w)}.`}
+        else if(pk<prev.lo){E.w=Math.min(W_MAX,E.w+0.5);setNextWork(i);msg=`Pico ${pk}, deu pra mais. Próximo tiro começa em ${kmh(E.w)}.`}
+        else msg=`Pico ${pk}, no ponto. Mantém a rampa de ${kmh(E.w)}.`;
         if(phases.slice(i+1).some(x=>x.kind==='work'))say(msg,'info');
       }
     }
@@ -376,7 +390,7 @@ function classify(hr,ph){const m=zstate==='in'?2:0;if(hr<ph.lo-m)return 'low';if
 function renderLive(){
   const ph=phases[phaseAt(elapsed())], hr=currentHR(), live=$('live');
   $('tgt').textContent=ph.lo+'–'+ph.hi; $('zname').textContent=ph.zone;
-  if(isEst())$('spdV').textContent=ph.spd!=null?kmh(ph.spd):'--';
+  if(isEst()){const v=curSpd(ph,elapsed());$('spdV').textContent=v!=null?kmh(v):'--'}
   const zbars=[...$('zbar').querySelectorAll('div')];
   if(hr==null){
     $('hr').textContent='--'; live.className='panel live'; $('cue').textContent=source==='none'?'SEM SINAL':'AGUARDANDO';
@@ -385,7 +399,7 @@ function renderLive(){
   $('hr').textContent=hr;
   const st=hr<ph.lo?'low':hr>ph.hi?'high':'in';
   live.className='panel live '+st;
-  $('cue').textContent=isEst()&&ph.kind==='work'&&st==='high'?'REDUZA ▼':isEst()&&ph.kind==='rest'?{low:'RECUPERADO',in:'RECUPERANDO',high:'RESPIRE'}[st]:ph.kind==='work'?{low:'FORÇA ▲',in:'NO ALVO',high:'NO LIMITE'}[st]:{low:'ACELERE ▲',in:'MANTENHA',high:'REDUZA ▼'}[st];
+  $('cue').textContent=isEst()&&ph.kind==='work'?{low:'SIGA A RAMPA',in:'NO ALVO',high:'REDUZA ▼'}[st]:isEst()&&ph.kind==='rest'?{low:'RECUPERADO',in:'RECUPERANDO',high:'RESPIRE'}[st]:ph.kind==='work'?{low:'FORÇA ▲',in:'NO ALVO',high:'NO LIMITE'}[st]:{low:'ACELERE ▲',in:'MANTENHA',high:'REDUZA ▼'}[st];
   const p=pctOf(hr), zi=p<.6?0:p<.7?1:p<.8?2:p<.9?3:4;
   zbars.forEach((d,k)=>d.classList.toggle('on',k===zi));
   const m=$('marker');m.hidden=false;m.style.left=Math.min(100,Math.max(0,(p-.5)/.5*100))+'%';
@@ -410,7 +424,7 @@ function say(text,kind='info'){
 }
 function sayPhase(ph){
   if(isEst()){
-    if(ph.kind==='work')say(`${ph.name}. Esteira a ${kmh(ph.spd)}. Força!`,'high');
+    if(ph.kind==='work')say(`${ph.name}. Comece a ${kmh(ph.spd)}. Força!`,'high');
     else if(ph.kind==='rest')say(`Recuperação. Baixe para ${kmh(ph.spd)}.`,'low');
     else say(`${ph.name}. Esteira a ${kmh(ph.spd)}.`);
     return;
@@ -442,6 +456,8 @@ function tick(){
   $('phaseName').textContent=t>=TOTAL?'Concluído':ph.name;
   $('phaseLeft').textContent=t>=TOTAL?`${TOTAL/60} min feitos`:fmt(ph.to-t)+' na fase';
   $('fill').style.width=(t/TOTAL*100)+'%';
+  {const nx=t<TOTAL?phases[i+1]:null;
+   $('nextLine').innerHTML=nx?`Próxima: <b>${nx.name}</b> · ${isEst()&&nx.spd!=null?rampTxt(nx)+' km/h':'faixa '+nx.lo+'–'+nx.hi} · em <b class="num">${fmt(nx.from-t)}</b>`:(t<TOTAL?'Última fase':'')}
   if(running&&lastPhase!==-1&&i!==lastPhase&&t<TOTAL){phaseStart=now;zstate='in';sayPhase(ph)}
   lastPhase=i;
   const s=Math.floor(t);
@@ -449,6 +465,7 @@ function tick(){
     lastSec=s;
     const nx=phases[i+1];
     if(nx&&nx.kind==='work'&&ph.to-s===10)say(isEst()?`Dez segundos. Prepare ${kmh(nx.spd)}.`:'Dez segundos para o tiro.');
+    if(isEst()&&ph.kind==='work'&&ph.lock==null){const k=Math.min(2,Math.floor((s-ph.from)/STEP_S));if(k>0&&k!==ph.step&&ph.to-s>3){ph.step=k;say(`Suba para ${kmh(curSpd(ph,s))}.`,'info')}}
     const hr=currentHR();
     if(hr!=null){
       series.push([s,hr]);
@@ -764,7 +781,7 @@ try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{dr
 SETTINGS.forEach(k=>{
   const v=load('cz2_'+k);if(v)$(k).value=v;
   $(k).addEventListener('change',()=>{
-    if((k==='dur'||k==='mode'||k==='tSpd'||k==='tReps')&&elapsed()>0&&!saved){$(k).value=load('cz2_'+k);note('Finalize o treino antes de trocar o tipo ou a duração.');return}
+    if((k==='dur'||k==='mode'||k==='tSpd'||k==='tReps'||k==='cSpd')&&elapsed()>0&&!saved){$(k).value=load('cz2_'+k);note('Finalize o treino antes de trocar o tipo ou a duração.');return}
     build();
   });
 });
