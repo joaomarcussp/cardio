@@ -48,6 +48,10 @@ h1{font-family:var(--display);font-size:1.3rem;font-weight:700;letter-spacing:.0
 .live.low .cue{color:var(--low)} .live.high .cue{color:var(--high)} .live.in .cue{color:var(--ok)}
 .tgt{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:.9rem}
 .tgt b{color:var(--fg)}
+.spd{grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:10px;margin-top:2px}
+.spd b{font-family:var(--display);font-size:2.6rem;line-height:1;color:var(--fg)}
+.spd span{color:var(--muted);font-size:.9rem}
+.rules{width:100%;border-collapse:collapse;font-size:.85rem;margin-top:8px}.rules td{padding:5px 4px;border-top:1px solid var(--line);vertical-align:top}.rules td:first-child{white-space:nowrap;font-weight:600}
 .zbar{grid-column:1/-1;position:relative;display:grid;grid-template-columns:repeat(5,1fr);gap:3px;margin-top:10px}
 .zbar div{height:10px;border-radius:3px;opacity:.4}
 .zbar div.on{opacity:1}
@@ -121,6 +125,7 @@ input,select{font:inherit;background:var(--bg);color:var(--fg);border:1px solid 
     <div class="hr num"><span id="hr">--</span><small>bpm</small></div>
     <div class="cue" id="cue">SEM SINAL</div>
     <div class="tgt"><span>Faixa alvo <b class="num" id="tgt">—</b></span><span id="zname">—</span></div>
+    <div class="spd" id="spdBox" hidden><span>Esteira</span><b class="num"><span id="spdV" style="font:inherit;color:inherit">--</span> <small style="font-size:1rem">km/h</small></b><span>incl. 15</span></div>
     <div class="zbar" id="zbar">
       <div style="background:var(--z1)"></div><div style="background:var(--z2)"></div><div style="background:var(--z3)"></div><div style="background:var(--z4)"></div><div style="background:var(--z5)"></div>
       <span class="marker" id="marker" hidden></span>
@@ -168,8 +173,26 @@ input,select{font:inherit;background:var(--bg);color:var(--fg);border:1px solid 
       <label>Peso (kg)<input id="weight" type="number" inputmode="decimal" min="35" max="250" placeholder="p/ calorias"></label>
       <label>Sexo<select id="sex"><option value="m">Masculino</option><option value="f">Feminino</option></select></label>
       <label class="full">Treino
-        <select id="mode"><option value="cont">Contínuo · Zona 2</option><option value="hiit">HIIT spinning · 30 min (6 tiros)</option></select>
+        <select id="mode"><option value="cont">Contínuo · Zona 2</option><option value="hiit">HIIT spinning · 30 min (6 tiros)</option><option value="esteira">HIIT esteira · inclinação 15 (adaptativo)</option></select>
       </label>
+      <label class="est" hidden>Tiro inicial
+        <select id="tSpd"><option value="5">5,0 km/h</option><option value="5.5">5,5 km/h</option><option value="6" selected>6,0 km/h</option><option value="6.5">6,5 km/h</option><option value="7">7,0 km/h</option></select>
+      </label>
+      <label class="est" hidden>Tiros
+        <select id="tReps"><option value="4" selected>4 tiros · ~15 min</option><option value="5">5 tiros · ~18 min</option><option value="6">6 tiros · ~21 min</option></select>
+      </label>
+      <div class="full est" hidden>
+        <span class="lbl">Ajustes automáticos pelo batimento</span>
+        <table class="rules"><tbody>
+          <tr><td>Tiro &gt; 170</td><td>5 s acima: velocidade cai 0,5 km/h na hora e nos próximos tiros</td></tr>
+          <tr><td>Tiro ≥ 176</td><td>5 s acima: o tiro acaba e começa a recuperação</td></tr>
+          <tr><td>Pico &lt; 161</td><td>Tiro leve demais: próximo tiro +0,5 km/h (até 7,0)</td></tr>
+          <tr><td>161–170</td><td>Tiro no ponto: mantém a velocidade</td></tr>
+          <tr><td>Fim da recup. &gt; 140</td><td>Recuperação +30 s (até 2 vezes)</td></tr>
+          <tr><td>Ainda &gt; 150</td><td>Encerra os tiros e vai para o desaquecimento</td></tr>
+        </tbody></table>
+        <p class="note" style="margin-top:6px">Inclinação 15 o tempo todo, sem segurar na barra. Aquecimento 4,5 km/h, recuperação 3,5 km/h, desaquecimento 4,0 km/h. Faixas calculadas com idade 34 e repouso 70; mudam se você alterar esses dados.</p>
+      </div>
       <label>Duração
         <select id="dur"><option value="30">30 min</option><option value="45">45 min</option><option value="60" selected>60 min</option></select>
       </label>
@@ -211,7 +234,7 @@ const $=id=>document.getElementById(id);
 const store=(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){return false}};
 const load=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const drop=k=>{try{localStorage.removeItem(k)}catch(e){}};
-const SETTINGS=['age','rest','weight','sex','mode','dur','inten','sound'];
+const SETTINGS=['age','rest','weight','sex','mode','dur','inten','sound','tSpd','tReps'];
 const newStat=()=>({inS:0,n:0,sum:0,max:0,kcal:0});
 
 let TOTAL=3600, phases=[];
@@ -229,9 +252,20 @@ function cfg(){
 }
 const HIIT={warm:7,reps:6,work:1,rest:2,cool:5};
 function build(){
-  const c=cfg(), hiit=$('mode').value==='hiit', hi=$('inten').value==='z2h';
-  $('dur').disabled=hiit; $('inten').disabled=hiit;
-  if(hiit){
+  const c=cfg(), hiit=$('mode').value==='hiit', est=$('mode').value==='esteira', hi=$('inten').value==='z2h';
+  $('dur').disabled=hiit||est; $('inten').disabled=hiit||est;
+  document.querySelectorAll('.est').forEach(e=>e.hidden=!est); $('spdBox').hidden=!est;
+  if(est){
+    E.w=+$('tSpd').value||6; E.peak=0; E.hiSince=0; E.stopSince=0;
+    const P=[]; let t=0; const reps=+$('tReps').value||4; const add=(o,sec)=>{P.push({...o,from:t,to:t+sec});t+=sec};
+    add({name:'Aquecimento',kind:'warm',p:[.45,.60],spd:4.5,zone:'Caminhada · incl. 15',col:'--z2'},120);
+    for(let r=1;r<=reps;r++){
+      add({name:`Tiro ${r} de ${reps}`,kind:'work',p:[.80,.88],spd:E.w,zone:'Forte · sem segurar',col:'--z4'},60);
+      add({name:`Recuperação ${r}`,kind:'rest',p:[.40,.62],spd:3.5,zone:'Leve · respire',col:'--z1',ext:0},120);
+    }
+    add({name:'Desaquecimento',kind:'cool',p:[.35,.55],spd:4.0,zone:'Desacelere',col:'--z1'},60);
+    phases=P; TOTAL=t;
+  }else if(hiit){
     const P=[]; let t=0; const add=(o,min)=>{P.push({...o,from:t,to:t+min*60});t+=min*60};
     add({name:'Aquecimento',kind:'warm',p:[.50,.65],zone:'Progressivo · cadência 85–95',col:'--z2'},HIIT.warm);
     for(let r=1;r<=HIIT.reps;r++){
@@ -250,12 +284,15 @@ function build(){
     ];
   }
   phases=phases.map(ph=>({...ph,lo:c.bpm(ph.p[0]),hi:c.bpm(ph.p[1])}));
-  $('track').querySelectorAll('span').forEach(s=>s.remove());
-  phases.forEach(ph=>{const s=document.createElement('span');s.style.width=((ph.to-ph.from)/TOTAL*100)+'%';s.style.background=`var(${ph.col})`;$('track').insertBefore(s,$('fill'))});
+  renderTrack();
   SETTINGS.forEach(k=>store('cz2_'+k,$(k).value));
   tick(); renderLive(); draw();
 }
-const modeLabel=()=>$('mode').value==='hiit'?'HIIT spinning':`Zona 2 contínuo · ${TOTAL/60} min`;
+function renderTrack(){
+  $('track').querySelectorAll('span').forEach(s=>s.remove());
+  phases.forEach(ph=>{const s=document.createElement('span');s.style.width=((ph.to-ph.from)/TOTAL*100)+'%';s.style.background=`var(${ph.col})`;$('track').insertBefore(s,$('fill'))});
+}
+const modeLabel=()=>$('mode').value==='hiit'?'HIIT spinning':$('mode').value==='esteira'?'HIIT esteira 15%':`Zona 2 contínuo · ${Math.round(TOTAL/60)} min`;
 const fmt=s=>{s=Math.max(0,Math.floor(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
 const dt=ms=>new Date(ms).toLocaleString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const elapsed=()=>Math.min(TOTAL,acc+(running?(Date.now()-startT)/1000:0));
@@ -265,6 +302,60 @@ function keytel(hr){ // kcal/min estimadas pelo batimento
   const w=+$('weight').value,a=cfg().age; if(!w)return 0;
   const k=$('sex').value==='f'?(-20.4022+0.4472*hr-0.1263*w+0.074*a)/4.184:(-55.0969+0.6309*hr+0.1988*w+0.2017*a)/4.184;
   return Math.max(0,k);
+}
+
+/* ---------- HIIT esteira adaptativo ---------- */
+const E={w:6,peak:0,hiSince:0,stopSince:0};
+const isEst=()=>$('mode').value==='esteira';
+const kmh=v=>v.toFixed(1).replace('.',',');
+const STOP_ADD=6, REC_OK=140, REC_ABORT=150;
+function shiftAfter(i,delta){ // muda o fim da fase i e empurra as seguintes
+  phases[i].to+=delta;
+  for(let j=i+1;j<phases.length;j++){phases[j].from+=delta;phases[j].to+=delta}
+  TOTAL+=delta; renderTrack();
+}
+function setNextWork(i){for(let j=i+1;j<phases.length;j++)if(phases[j].kind==='work')phases[j].spd=E.w}
+function estTick(hr,ph,i,t,now){
+  if(ph.kind==='work'){
+    E.peak=Math.max(E.peak,hr);
+    if(hr>ph.hi){E.hiSince=E.hiSince||now}else E.hiSince=0;
+    if(hr>=ph.hi+STOP_ADD){E.stopSince=E.stopSince||now}else E.stopSince=0;
+    if(E.stopSince&&now-E.stopSince>=5000){
+      E.stopSince=0; ph.cut=true; E.w=Math.max(5,E.w-0.5); setNextWork(i);
+      shiftAfter(i,Math.ceil(t)-ph.to);
+      say(`Batimento ${hr}. Encerra o tiro. Caminhe a 3,5.`,'high'); return;
+    }
+    if(E.hiSince&&now-E.hiSince>=5000&&!ph.reduced){
+      ph.reduced=true; ph.spd=Math.max(5,ph.spd-0.5); E.w=Math.max(5,E.w-0.5); setNextWork(i);
+      say(`Acima de ${ph.hi}. Baixe para ${kmh(ph.spd)}.`,'high');
+    }
+    return;
+  }
+  if(ph.kind==='rest'){
+    if(t-ph.from<15) E.peak=Math.max(E.peak,hr); // o batimento ainda sobe logo após o tiro
+    else if(!ph.evald){
+      ph.evald=true; const prev=phases[i-1]; const pk=E.peak; E.peak=0;
+      if(prev&&prev.kind==='work'){
+        prev.peak=pk; let msg;
+        if(prev.reduced||prev.cut) msg=`Próximo tiro a ${kmh(E.w)}.`;
+        else if(pk>prev.hi){E.w=Math.max(5,E.w-0.5);setNextWork(i);msg=`Pico ${pk}. Próximo tiro a ${kmh(E.w)}.`}
+        else if(pk<prev.lo){E.w=Math.min(7,E.w+0.5);setNextWork(i);msg=`Pico ${pk}, deu pra mais. Próximo tiro a ${kmh(E.w)}.`}
+        else msg=`Pico ${pk}, no ponto. Mantém ${kmh(E.w)}.`;
+        if(phases.slice(i+1).some(x=>x.kind==='work'))say(msg,'info');
+      }
+    }
+    const left=ph.to-Math.floor(t), nextWork=phases[i+1]&&phases[i+1].kind==='work';
+    if(nextWork&&left===12&&ph.chk!==Math.floor(ph.to)){
+      ph.chk=Math.floor(ph.to);
+      if(hr>REC_OK&&ph.ext<2){ph.ext++;shiftAfter(i,30);say(`Batimento ${hr}. Mais 30 segundos de recuperação.`,'low')}
+      else if(hr>REC_ABORT){
+        const k=phases.findIndex(x=>x.kind==='cool'); const cut=phases[k].from-ph.to;
+        phases.splice(i+1,k-i-1); phases[i+1].from-=cut; phases[i+1].to-=cut; TOTAL-=cut;
+        shiftAfter(i,Math.ceil(t)-ph.to);
+        say(`Batimento ${hr} não baixou. Encerrando os tiros. Desaquecimento a 4.`,'low');
+      }
+    }
+  }
 }
 
 /* ---------- batimento atual ---------- */
@@ -285,6 +376,7 @@ function classify(hr,ph){const m=zstate==='in'?2:0;if(hr<ph.lo-m)return 'low';if
 function renderLive(){
   const ph=phases[phaseAt(elapsed())], hr=currentHR(), live=$('live');
   $('tgt').textContent=ph.lo+'–'+ph.hi; $('zname').textContent=ph.zone;
+  if(isEst())$('spdV').textContent=ph.spd!=null?kmh(ph.spd):'--';
   const zbars=[...$('zbar').querySelectorAll('div')];
   if(hr==null){
     $('hr').textContent='--'; live.className='panel live'; $('cue').textContent=source==='none'?'SEM SINAL':'AGUARDANDO';
@@ -293,7 +385,7 @@ function renderLive(){
   $('hr').textContent=hr;
   const st=hr<ph.lo?'low':hr>ph.hi?'high':'in';
   live.className='panel live '+st;
-  $('cue').textContent=ph.kind==='work'?{low:'FORÇA ▲',in:'NO ALVO',high:'NO LIMITE'}[st]:{low:'ACELERE ▲',in:'MANTENHA',high:'REDUZA ▼'}[st];
+  $('cue').textContent=isEst()&&ph.kind==='work'&&st==='high'?'REDUZA ▼':isEst()&&ph.kind==='rest'?{low:'RECUPERADO',in:'RECUPERANDO',high:'RESPIRE'}[st]:ph.kind==='work'?{low:'FORÇA ▲',in:'NO ALVO',high:'NO LIMITE'}[st]:{low:'ACELERE ▲',in:'MANTENHA',high:'REDUZA ▼'}[st];
   const p=pctOf(hr), zi=p<.6?0:p<.7?1:p<.8?2:p<.9?3:4;
   zbars.forEach((d,k)=>d.classList.toggle('on',k===zi));
   const m=$('marker');m.hidden=false;m.style.left=Math.min(100,Math.max(0,(p-.5)/.5*100))+'%';
@@ -317,12 +409,19 @@ function say(text,kind='info'){
   beep(kind==='low'?3:kind==='high'?1:2, kind==='high'?520:880);
 }
 function sayPhase(ph){
+  if(isEst()){
+    if(ph.kind==='work')say(`${ph.name}. Esteira a ${kmh(ph.spd)}. Força!`,'high');
+    else if(ph.kind==='rest')say(`Recuperação. Baixe para ${kmh(ph.spd)}.`,'low');
+    else say(`${ph.name}. Esteira a ${kmh(ph.spd)}.`);
+    return;
+  }
   if(ph.kind==='work')say(`${ph.name}. Força!`,'high');
   else if(ph.kind==='rest')say('Recuperação. Solta a perna.','low');
   else say(`${ph.name}. Faixa ${ph.lo} a ${ph.hi}.`);
 }
 function coach(hr,ph,now){
-  if(ph.kind==='work') return; // no tiro o batimento sobe com atraso: guie pelo esforço
+  if(ph.kind==='work') return;
+  if(isEst()&&ph.kind==='rest') return; // recuperação da esteira é tratada no estTick // no tiro o batimento sobe com atraso: guie pelo esforço
   if(now-phaseStart<45000) return;
   const ns=classify(hr,ph);
   if(ns!==zstate){
@@ -349,14 +448,15 @@ function tick(){
   if(running&&s!==lastSec){
     lastSec=s;
     const nx=phases[i+1];
-    if(nx&&nx.kind==='work'&&ph.to-s===10)say('Dez segundos para o tiro.');
+    if(nx&&nx.kind==='work'&&ph.to-s===10)say(isEst()?`Dez segundos. Prepare ${kmh(nx.spd)}.`:'Dez segundos para o tiro.');
     const hr=currentHR();
     if(hr!=null){
       series.push([s,hr]);
       stat.n++;stat.sum+=hr;stat.max=Math.max(stat.max,hr);stat.kcal+=keytel(hr)/60;
       if(hr>=ph.lo&&hr<=ph.hi)stat.inS++;
-      coach(hr,ph,now);
-      if(s>0&&s%300===0&&s<TOTAL&&$('mode').value!=='hiit'&&$('sound').value==='voice')say(`${s/60} minutos. Batimento ${hr}.`);
+      if(isEst()&&t<TOTAL)estTick(hr,ph,i,t,now);
+      coach(hr,phases[phaseAt(elapsed())],now);
+      if(s>0&&s%300===0&&s<TOTAL&&$('mode').value==='cont'&&$('sound').value==='voice')say(`${s/60} minutos. Batimento ${hr}.`);
     }
     if(s%5===0)autosave();
     renderStats(); draw();
@@ -364,7 +464,7 @@ function tick(){
   renderLive();
   if(t>=TOTAL&&running){
     running=false;acc=TOTAL;$('startBtn').textContent='FIM';releaseWake();
-    say(`Treino concluído. ${stat.n?Math.round(stat.inS/stat.n*100):0} por cento do tempo na faixa.`);
+    say(isEst()?`Treino concluído. Pico ${stat.max}.`:`Treino concluído. ${stat.n?Math.round(stat.inS/stat.n*100):0} por cento do tempo na faixa.`);
     saveRecord();
   }
 }
@@ -394,7 +494,7 @@ $('startBtn').onclick=()=>{
     if(first){startedAt=Date.now();saved=false}
     startT=Date.now();running=true;$('startBtn').textContent='PAUSAR';getWake();$('banner').hidden=true;
     phaseStart=Date.now();lastPhase=phaseAt(elapsed());
-    if(first){const ph=phases[0];say(`Começando. ${ph.name}, faixa ${ph.lo} a ${ph.hi}.`)}
+    if(first){const ph=phases[0];say(isEst()?`Começando. Inclinação 15, esteira a ${kmh(ph.spd)}.`:`Começando. ${ph.name}, faixa ${ph.lo} a ${ph.hi}.`)}
   }
   $('cfg').open=false; tick();
 };
@@ -410,18 +510,20 @@ $('endBtn').onclick=()=>{
 function resetSession(){
   running=false;acc=0;lastPhase=-1;lastSec=-1;series=[];stat=newStat();startedAt=0;saved=false;
   zstate='in';cuedOut=false;lastCue=0;$('startBtn').textContent='INICIAR';$('banner').hidden=true;
-  releaseWake();drop('cz2_cur');renderStats();tick();draw();
+  releaseWake();drop('cz2_cur');if(isEst())build();renderStats();tick();draw();
 }
 
 /* ---------- salvamento ---------- */
 function autosave(){
   if(saved||elapsed()===0)return;
-  store('cz2_cur',JSON.stringify({startedAt,mode:$('mode').value,dur:$('dur').value,inten:$('inten').value,acc:elapsed(),series,stat}));
+  store('cz2_cur',JSON.stringify({startedAt,mode:$('mode').value,dur:$('dur').value,inten:$('inten').value,acc:elapsed(),series,stat,
+    est:isEst()?{phases,TOTAL,E}:null}));
 }
 function restore(){
   let c=null;try{c=JSON.parse(load('cz2_cur')||'null')}catch(e){}
   if(!c||!c.acc)return;
   $('mode').value=c.mode;$('dur').value=c.dur;$('inten').value=c.inten;build();
+  if(c.est&&c.est.phases){phases=c.est.phases;TOTAL=c.est.TOTAL;Object.assign(E,c.est.E);renderTrack()}
   acc=Math.min(c.acc,TOTAL);series=c.series||[];stat=Object.assign(newStat(),c.stat);startedAt=c.startedAt||Date.now();
   lastSec=series.length?series[series.length-1][0]:-1;
   $('startBtn').textContent=acc>=TOTAL?'FIM':'CONTINUAR';
@@ -439,7 +541,7 @@ function phaseSummary(){
   return phases.map(ph=>{
     const v=series.filter(([s])=>s>=ph.from&&s<ph.to).map(x=>x[1]);
     if(!v.length)return null;
-    return {name:ph.name,kind:ph.kind,from:ph.from,to:ph.to,lo:ph.lo,hi:ph.hi,
+    return {name:ph.name,kind:ph.kind,from:ph.from,to:ph.to,lo:ph.lo,hi:ph.hi,spd:ph.spd??null,
       avg:Math.round(v.reduce((a,b)=>a+b,0)/v.length),min:Math.min(...v),max:Math.max(...v),first:v[0],last:v[v.length-1]};
   }).filter(Boolean);
 }
@@ -534,7 +636,7 @@ function realTxt(p){return p.kind==='work'?`pico ${p.max}`:p.kind==='rest'?`fim 
 function summaryText(r){
   const L=[`Treino ${dt(r.date)} · ${r.label} · ${fmt(r.done)} de ${fmt(r.planned)}`,
     `Média ${r.avg} bpm · máx ${r.max} · ${r.inPct}% na faixa${r.kcal?` · ~${r.kcal} kcal`:''} · idade ${r.cfg.age}, FC repouso ${r.cfg.rest||'—'}`,'Fases:'];
-  r.phases.forEach(p=>L.push(`- ${p.name} (${fmt(p.from)}–${fmt(p.to)}) alvo ${p.lo}–${p.hi}: média ${p.avg}, mín ${p.min}, máx ${p.max}, início ${p.first}, fim ${p.last}`));
+  r.phases.forEach(p=>L.push(`- ${p.name} (${fmt(p.from)}–${fmt(p.to)})${p.spd!=null?' a '+kmh(p.spd)+' km/h':''} alvo ${p.lo}–${p.hi}: média ${p.avg}, mín ${p.min}, máx ${p.max}, início ${p.first}, fim ${p.last}`));
   L.push('Batimento a cada 15 s: '+downsample(r.pts,15).map(x=>x[1]).join(','));
   return L.join('\n');
 }
@@ -662,7 +764,7 @@ try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{dr
 SETTINGS.forEach(k=>{
   const v=load('cz2_'+k);if(v)$(k).value=v;
   $(k).addEventListener('change',()=>{
-    if((k==='dur'||k==='mode')&&elapsed()>0&&!saved){$(k).value=load('cz2_'+k);note('Finalize o treino antes de trocar o tipo ou a duração.');return}
+    if((k==='dur'||k==='mode'||k==='tSpd'||k==='tReps')&&elapsed()>0&&!saved){$(k).value=load('cz2_'+k);note('Finalize o treino antes de trocar o tipo ou a duração.');return}
     build();
   });
 });
